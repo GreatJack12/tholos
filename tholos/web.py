@@ -1122,7 +1122,13 @@ async def model_save(request: Request) -> Response:
     db = db_of(request)
     form = await request.form()
     model_id = int(form["id"]) if form.get("id") else None
-    existing = w.get_model(db, model_id) if model_id else None
+    existing = w.get_model(db, model_id) if model_id is not None else None
+    if model_id is not None and existing is None:
+        return _settings_page(
+            request,
+            "settings_models",
+            model_error="That model no longer exists.",
+        )
     model_form = _model_form_values(form, model_id, existing)
     try:
         values = _model_values(form, existing["timeout"] if existing else 120)

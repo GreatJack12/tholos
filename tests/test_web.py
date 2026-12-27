@@ -501,6 +501,42 @@ def test_agent_create_preserves_submitted_values_on_error(client, side):
     assert _checked_tools(response.text) == set(tools.DEFAULT_TOOLS)
 
 
+def test_stale_model_edit_rejected_after_delete(client, side):
+    saved_values = {
+        "name": "Temp model",
+        "base_url": "https://models.example/v1",
+        "model": "temp-chat",
+        "json_mode": "schema",
+        "temperature": "0.2",
+        "max_tokens": "512",
+        "timeout": "120",
+        "api_key": "submitted-add-secret",
+    }
+    assert post(client, "/settings/models", saved_values).status_code == 200
+    saved = w.list_models(side)[0]
+    w.delete_model(side, saved["id"])
+
+    attempted = {
+        "id": str(saved["id"]),
+        "name": "Recreated model",
+        "base_url": "https://edited.example/v1",
+        "model": "edited-chat",
+        "json_mode": "none",
+        "temperature": "0.5",
+        "max_tokens": "1024",
+        "timeout": "60",
+        "api_key": "submitted-edit-secret",
+    }
+    response = post(client, "/settings/models", attempted)
+
+    assert response.status_code == 200
+    assert "no longer exists" in response.text
+    assert w.list_models(side) == []
+    assert w.get_model(side, saved["id"]) is None
+    assert saved_values["api_key"] not in response.text
+    assert attempted["api_key"] not in response.text
+
+
 def test_duplicate_model_shows_form_error(client, side):
     values = {"name": "Local", "base_url": "http://localhost/v1", "model": "small"}
     assert post(client, "/settings/models", values).status_code == 200
