@@ -9,7 +9,7 @@
   <a class="btn secondary" href="/tables/{{ sheet.name|urlquote }}.xlsx">
     <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>XLSX</a>
   <form class="inline-form csv-import-form"
-        hx-post="/tables/{{ sheet.name|urlquote }}/import"
+        hx-post="/tables/{{ sheet.name|urlquote }}/import{{ grid_query }}"
         hx-encoding="multipart/form-data" hx-target="#grid-wrap" data-reset>
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <input class="csv-file" type="file" name="file" accept=".csv,text/csv" aria-label="CSV file" required>

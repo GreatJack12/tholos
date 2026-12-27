@@ -279,6 +279,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .run-meta { margin-bottom: 24px; }
 
 /* Grid (tables) */
+.grid-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.grid-controls select, .grid-controls input { width: auto; max-width: 220px; margin-bottom: 0; }
 .grid-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 table.grid { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 table.grid th, table.grid td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; }
