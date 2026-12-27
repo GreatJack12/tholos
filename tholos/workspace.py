@@ -309,12 +309,24 @@ def add_task(
         return id
 
 
-def list_tasks(db: DB, status: str | None = None, limit: int = 100) -> list[dict]:
+def list_tasks(
+    db: DB, status: str | None = None, limit: int = 100, owner: bool = False
+) -> list[dict]:
     return _many(
         db,
         "SELECT t.*,a.name AS agent FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id "
-        "WHERE (? IS NULL OR t.status=?) ORDER BY t.id DESC LIMIT ?",
-        (status, status, limit),
+        "WHERE (? IS NULL OR t.status=?) AND (? = 0 OR t.agent_id IS NULL) "
+        "ORDER BY t.id DESC LIMIT ?",
+        (status, status, 1 if owner else 0, limit),
+    )
+
+
+def get_task(db: DB, id: int) -> dict | None:
+    return _one(
+        db,
+        "SELECT t.*,a.name AS agent FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id "
+        "WHERE t.id=?",
+        (id,),
     )
 
 

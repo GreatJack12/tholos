@@ -1320,6 +1320,23 @@ def test_owner_task_shows_in_working_lane_and_can_be_marked_done(client, side):
     assert next(t for t in w.list_tasks(side) if t["id"] == agent_task)["status"] == "todo"
 
 
+def test_owner_task_beyond_recent_task_window_is_shown_and_can_be_done(client, side):
+    seed(side)
+    owner_id = w.add_task(side, "Old owner task", "still open", to="you")
+    # Newer agent tasks push the owner task past both the newest 50 open tasks
+    # (board) and the newest 100 tasks (task lookup).
+    for i in range(100):
+        w.add_task(side, f"Agent task {i}", "agent work", to="Scout")
+
+    working = client.get("/partials/board/working").text
+    assert "Old owner task" in working
+
+    done = post(client, f"/tasks/{owner_id}/done", {"result": "Finished later"})
+    assert done.status_code == 200
+    saved = w.get_task(side, owner_id)
+    assert saved["status"] == "done" and saved["result"] == "Finished later"
+
+
 # Assigned tasks for paused agents should remain visible while waiting to run
 def test_board_shows_queued_task_for_paused_agent(client, side):
     agent_id = seed(side)

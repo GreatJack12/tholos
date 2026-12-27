@@ -398,9 +398,7 @@ def board_ctx(db) -> dict:
             card["target"] = "*"
         card["args_json"] = json.dumps(card["args"], indent=2)
     # Tasks handed to the owner have no agent and stay in the Working lane until done.
-    owner_tasks = [
-        task for task in w.list_tasks(db, status="todo", limit=50) if task["agent"] is None
-    ]
+    owner_tasks = w.list_tasks(db, status="todo", limit=50, owner=True)
     return {
         "agents": agents,
         "schedules": schedules,
@@ -460,7 +458,7 @@ async def task_new(request: Request) -> Response:
 async def task_done(request: Request) -> Response:
     db = db_of(request)
     task_id = int(request.path_params["id"])
-    task = next((t for t in w.list_tasks(db) if t["id"] == task_id), None)
+    task = w.get_task(db, task_id)
     # Only open tasks for the owner can be completed here.
     if task is None or task["agent"] is not None or task["status"] != "todo":
         raise HTTPException(404)
