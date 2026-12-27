@@ -247,6 +247,55 @@ def test_question_notify_and_reply(db):
     assert ("answer", approval_id, "yes, go ahead") in runner_stub.calls
 
 
+def test_question_reply_survives_poller_restart(db, monkeypatch):
+    calls = []
+    poller1 = make_poller(db, calls)
+    w.save_agent(db, None, "Scout", "You check sources.", None, ["finish"], 12, False)
+    approval_id = seed_approval(db, kind="question")
+    runner_stub.calls.clear()
+
+    async def main():
+        await poller1.notify()
+        message_id = next(iter(poller1.question_messages))
+        assert poller1.question_messages[message_id] == approval_id
+
+        # Simulate a bot restart with a fresh Poller sharing only the SQLite database.
+        poller2 = make_poller(db, calls)
+        assert poller2.question_messages[message_id] == approval_id
+        await poller2.handle_update(
+            {"update_id": 1, "message": {
+                "message_id": 8, "chat": {"id": 42}, "from": {"id": 42},
+                "text": "answer after restart",
+                "reply_to_message": {"message_id": message_id}}})
+        assert ("answer", approval_id, "answer after restart") in runner_stub.calls
+        assert w.list_tasks(db) == []
+
+        # A reply to an already-answered or expired question returns the existing message.
+        def already_answered(db, approval_id, text):
+            raise ValueError("Question is not pending")
+
+        monkeypatch.setattr(runner_stub, "answer", already_answered)
+        await poller2.handle_update(
+            {"update_id": 2, "message": {
+                "message_id": 9, "chat": {"id": 42}, "from": {"id": 42},
+                "text": "late reply",
+                "reply_to_message": {"message_id": message_id}}})
+        assert w.list_tasks(db) == []
+
+        # An ordinary non-reply message still creates a task.
+        await poller2.handle_update(
+            {"update_id": 3, "message": {
+                "message_id": 10, "chat": {"id": 42}, "from": {"id": 42},
+                "text": "Scout: fresh task"}})
+
+    asyncio.run(main())
+    sent = [m["text"] for m in payloads(calls, "sendMessage")]
+    assert "Answer sent." in sent
+    assert "That question was already answered." in sent
+    assert "Task added for Scout." in sent
+    assert [t["title"] for t in w.list_tasks(db)] == ["fresh task"]
+
+
 def test_approval_notify_sends_buttons(db):
     calls = []
     poller = make_poller(db, calls)

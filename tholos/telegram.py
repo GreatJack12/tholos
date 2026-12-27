@@ -12,6 +12,8 @@ from tholos import workspace as w
 log = logging.getLogger("tholos.telegram")
 API = "https://api.telegram.org"
 POLL_TIMEOUT = 25
+QUESTION_MAP_KEY = "telegram_question_messages"
+MAX_QUESTION_MESSAGES = 200
 
 
 class Poller:
@@ -38,12 +40,37 @@ class Poller:
         self.offset = 0
         self.last_seq = 0
         self.notified_approvals: set[int] = set()
-        self.question_messages: dict[int, int] = {}
+        self.question_messages: dict[int, int] = self._load_question_messages()
         self.seen_runs: set[int] = set()
         self.seen_tasks: set[int] = set()
         self.ignored_chats: set[str] = set()
         self._task: asyncio.Task | None = None
         self._stopping = asyncio.Event()
+
+    def _load_question_messages(self) -> dict[int, int]:
+        raw = w.get_setting(self.db, QUESTION_MAP_KEY)
+        if not isinstance(raw, dict):
+            return {}
+        loaded: dict[int, int] = {}
+        for message_id, approval_id in raw.items():
+            try:
+                loaded[int(message_id)] = int(approval_id)
+            except (TypeError, ValueError):
+                continue
+        return loaded
+
+    def _save_question_messages(self) -> None:
+        if len(self.question_messages) > MAX_QUESTION_MESSAGES:
+            items = list(self.question_messages.items())[-MAX_QUESTION_MESSAGES:]
+            self.question_messages = dict(items)
+        w.set_setting(
+            self.db,
+            QUESTION_MAP_KEY,
+            {
+                str(message_id): approval_id
+                for message_id, approval_id in self.question_messages.items()
+            },
+        )
 
     def sign(self, action: str, approval_id: int) -> str:
         msg = f"tg:{action}:{approval_id}".encode()
@@ -217,6 +244,7 @@ class Poller:
                     "Reply to this message with your answer.",
                 )
                 self.question_messages[result["message_id"]] = card["id"]
+                self._save_question_messages()
             else:
                 keyboard = [
                     [
