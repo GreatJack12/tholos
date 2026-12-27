@@ -102,6 +102,42 @@ def markdown(text: str) -> str:
     return "\n".join(out)
 
 
+def _replace_markdown_links(text: str) -> str:
+    """Replace ``[label](http(s)://...)`` links while keeping balanced parens in URLs."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        match = re.search(r"\[([^]\n]+)\]\((https?://)", text[pos:])
+        if not match:
+            out.append(text[pos:])
+            break
+        start = pos + match.start()
+        url_start = pos + match.start(2)
+        idx = pos + match.end()
+        depth = 1
+        while idx < len(text) and depth > 0:
+            ch = text[idx]
+            if ch.isspace():
+                break
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            idx += 1
+        if depth == 0 and idx > url_start:
+            url = text[url_start:idx]
+            label = match[1]
+            out.append(text[pos:start])
+            out.append(f'<a href="{url}" rel="noopener noreferrer">{label}</a>')
+            pos = idx + 1
+        else:
+            out.append(text[pos : pos + match.end()])
+            pos += match.end()
+    return "".join(out)
+
+
 def _inline(text: str) -> str:
     # Input is HTML-escaped, so literal tags cannot collide with these markers.
     spans: list[str] = []
@@ -113,11 +149,7 @@ def _inline(text: str) -> str:
     text = re.sub(r"`([^`\n]+)`", protect, text)
     text = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"\*([^*\n]+)\*", r"<em>\1</em>", text)
-    text = re.sub(
-        r"\[([^]\n]+)\]\((https?://[^\s)]+)\)",
-        r'<a href="\2" rel="noopener noreferrer">\1</a>',
-        text,
-    )
+    text = _replace_markdown_links(text)
     return re.sub(r"<code:(\d+)>", lambda m: f"<code>{spans[int(m[1])]}</code>", text)
 
 

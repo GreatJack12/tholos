@@ -1460,7 +1460,22 @@ def test_markdown_renderer():
     assert "<code>&lt;tag&gt;</code>" in web.markdown("`<tag>`")
     assert "<pre><code>" in html_out and "&lt;x&gt;" in html_out
     assert '<a href="https://x.y" rel="noopener noreferrer">l</a>' in html_out
+    assert (
+        '<a href="http://example.com/a" rel="noopener noreferrer">plain</a>'
+        in web.markdown("[plain](http://example.com/a)")
+    )
+    wiki = "https://en.wikipedia.org/wiki/Function_(mathematics)"
+    assert (
+        web.markdown(f"[Function]({wiki})")
+        == f'<p><a href="{wiki}" rel="noopener noreferrer">Function</a></p>'
+    )
+    nested = "https://example.com/a_(b_(c))"
+    assert (
+        web.markdown(f"(see [nested]({nested}))")
+        == f'<p>(see <a href="{nested}" rel="noopener noreferrer">nested</a>)</p>'
+    )
     assert "<script>" not in web.markdown("<script>alert(1)</script>")
+    assert "<a " not in web.markdown("[x](javascript:alert(1))")
     assert "http://evil" not in web.markdown("[x](javascript:alert(1))")
 
 
