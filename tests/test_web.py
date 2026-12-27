@@ -446,7 +446,7 @@ def test_duplicate_table_shows_form_error(client, side):
     assert post(client, "/tables", {"name": "leads", "columns": "title"}).status_code == 200
     response = post(client, "/tables", {"name": "leads", "columns": "title"})
     assert response.status_code == 200
-    assert "already exists" in response.text
+    assert "A table named &#39;leads&#39; already exists." in response.text
     assert len(w.list_tables(side)) == 1
 
 
@@ -455,14 +455,15 @@ def test_duplicate_agent_shows_form_error(client, side):
     assert post(client, "/agents", values).status_code == 200
     response = post(client, "/agents", values)
     assert response.status_code == 200
-    assert "already exists" in response.text
+    assert "An agent named &#39;Scout&#39; already exists." in response.text
     assert re.search(
-        r'<p class="error" role="alert">[^<]*already exists[^<]*</p>',
+        r'<p class="error" role="alert">An agent named &#39;Scout&#39; already exists\.</p>',
         response.text,
     )
     assert re.search(
         r'<div class="form-actions">\s*<button[^>]*>Create agent</button>\s*'
-        r'<span class="error" aria-hidden="true">[^<]*already exists[^<]*</span>\s*</div>',
+        r'<span class="error" aria-hidden="true">'
+        r"An agent named &#39;Scout&#39; already exists\.</span>\s*</div>",
         response.text,
     )
     assert len(w.list_agents(side)) == 1
@@ -555,7 +556,7 @@ def test_duplicate_model_shows_form_error(client, side):
     assert post(client, "/settings/models", values).status_code == 200
     response = post(client, "/settings/models", values)
     assert response.status_code == 200
-    assert "already exists" in response.text
+    assert "A model named &#39;Local&#39; already exists." in response.text
     assert len(w.list_models(side)) == 1
 
 
