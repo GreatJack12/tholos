@@ -19,6 +19,14 @@
     showToast(event.detail && event.detail.value !== undefined ? event.detail.value : event.detail);
   });
 
+  document.body.addEventListener("reset-form", function (event) {
+    var id = event.detail && event.detail.value !== undefined ? event.detail.value : event.detail;
+    var form = id ? document.getElementById(id) : null;
+    if (form && form.tagName === "FORM") {
+      form.reset();
+    }
+  });
+
   document.body.addEventListener("htmx:afterRequest", function (event) {
     var form = event.detail && event.detail.elt;
     if (form && form.tagName === "FORM" && form.hasAttribute("data-reset")) {

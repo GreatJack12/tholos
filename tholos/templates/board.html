@@ -25,7 +25,7 @@
 {% endif %}
 
 <div class="card">
-  <form hx-post="/tasks" hx-target="#working-cards" data-reset>
+  <form id="task-form" hx-post="/tasks" hx-target="#working-cards">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="task-fields">
       <div class="field">

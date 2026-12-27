@@ -405,7 +405,9 @@ async def task_new(request: Request) -> Response:
     except ValueError as exc:
         return _board_partial(request, "partials/working.html", str(exc))
     wake(request)
-    return _board_partial(request, "partials/working.html", "Task added.")
+    response = _board_partial(request, "partials/working.html", "Task added.")
+    response.headers["HX-Trigger"] = json.dumps({"toast": "Task added.", "reset-form": "task-form"})
+    return response
 
 
 async def team_load(request: Request) -> Response:

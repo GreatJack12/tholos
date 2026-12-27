@@ -1054,6 +1054,36 @@ def test_new_task_calls_worker_wake(client, side):
     assert Worker.instances[-1].wakes >= 1
     tasks = w.list_tasks(side, limit=5)
     assert tasks[0]["title"] == "Look up"
+    trigger = json.loads(response.headers["HX-Trigger"])
+    assert trigger["toast"] == "Task added."
+    assert trigger["reset-form"] == "task-form"
+
+
+def test_new_task_validation_error_does_not_reset_form(client, side):
+    seed(side)
+    before = w.list_tasks(side, limit=5)
+    board = client.get("/")
+    assert board.status_code == 200
+    assert 'id="task-form"' in board.text
+    assert 'id="task-form" hx-post="/tasks" hx-target="#working-cards">' in board.text
+
+    response = post(
+        client,
+        "/tasks",
+        {"to": "missing-agent", "title": "Draft title", "details": "Draft details"},
+    )
+    assert response.status_code == 200
+    trigger = json.loads(response.headers["HX-Trigger"])
+    assert "reset-form" not in trigger
+    assert trigger["toast"]
+    assert w.list_tasks(side, limit=5) == before
+
+    empty = post(client, "/tasks", {"to": "Scout", "title": "   ", "details": "Keep me"})
+    assert empty.status_code == 200
+    empty_trigger = json.loads(empty.headers["HX-Trigger"])
+    assert empty_trigger["toast"] == "Give the task a title."
+    assert "reset-form" not in empty_trigger
+    assert w.list_tasks(side, limit=5) == before
 
 # Assigned tasks for paused agents should remain visible while waiting to run
 def test_board_shows_queued_task_for_paused_agent(client, side):
