@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -812,12 +813,22 @@ async def table_create(request: Request) -> Response:
     return hx_redirect(f"/tables/{quote(name)}")
 
 
-def _table_sort_key(value) -> tuple[int, float, str]:
+def _finite_number(value) -> float | None:
+    # `nan` and `inf` parse as floats but are not usable as sort or total values.
     text = "" if value is None else str(value)
     try:
-        return (0, float(text), "")
-    except ValueError:
-        return (1, 0.0, text.casefold())
+        number = float(text)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _table_sort_key(value) -> tuple[int, float, str]:
+    text = "" if value is None else str(value)
+    number = _finite_number(text)
+    if number is not None:
+        return (0, number, "")
+    return (1, 0.0, text.casefold())
 
 
 def _table_view(sheet: dict, params) -> dict:
@@ -882,7 +893,11 @@ def _table_ctx(db, name: str, params=None) -> dict:
             (sheet["id"], sheet["id"]),
         )
     ]
-    return {"changes": changes, **_table_view(sheet, params or {})}
+    return {
+        "changes": changes,
+        "csv_import_max_rows": CSV_IMPORT_MAX_ROWS,
+        **_table_view(sheet, params or {}),
+    }
 
 
 def _totals(sheet: dict) -> dict:
@@ -893,11 +908,11 @@ def _totals(sheet: dict) -> dict:
             value = row["data"].get(column, "")
             if value in ("", None):
                 continue
-            try:
-                numbers.append(float(value))
-            except (TypeError, ValueError):
+            number = _finite_number(value)
+            if number is None:
                 numbers = []
                 break
+            numbers.append(number)
         if numbers:
             totals[column] = sum(numbers)
     return totals
@@ -908,7 +923,6 @@ async def table_page(request: Request) -> Response:
         request,
         "table.html",
         page="tables",
-        csv_import_max_rows=CSV_IMPORT_MAX_ROWS,
         **_table_ctx(db_of(request), request.path_params["name"], request.query_params),
     )
 

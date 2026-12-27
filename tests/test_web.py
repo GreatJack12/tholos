@@ -1059,6 +1059,58 @@ def test_table_filtered_rows_edit_and_delete_with_original_ids(client, side):
     ]
 
 
+def test_table_sort_treats_non_finite_values_as_text(client, side):
+    w.create_table(side, "board", ["label", "score"], "you")
+    ids = w.add_rows(
+        side,
+        "board",
+        [
+            {"label": "a", "score": "20"},
+            {"label": "b", "score": "3"},
+            {"label": "c", "score": "100"},
+            {"label": "d", "score": "nan"},
+            {"label": "e", "score": "7"},
+            {"label": "f", "score": "inf"},
+        ],
+        "you",
+    )
+    asc = client.get(
+        "/tables/board", params={"sort": "score", "sort_dir": "asc"}
+    ).text
+    # Finite numbers sort numerically; `nan` and `inf` are text at the end.
+    assert table_row_ids(asc) == [ids[1], ids[4], ids[0], ids[2], ids[5], ids[3]]
+
+
+def test_table_filter_controls_stay_outside_grid_and_csv_import_keeps_view(client, side):
+    w.create_table(side, "board", ["title", "score"], "you")
+    w.add_rows(
+        side,
+        "board",
+        [{"title": "Beta report", "score": "20"}, {"title": "alpha notes", "score": "3"}],
+        "you",
+    )
+    page = client.get("/tables/board").text
+    controls_start = page.index('class="grid-controls"')
+    controls_end = page.index("</form>", controls_start)
+    grid_start = page.index('id="grid-wrap"')
+    # The filter form lives outside the swapped grid, so typing keeps focus.
+    assert controls_start < controls_end < grid_start
+    assert page.count('id="csv-import-form"') == 1
+    assert 'id="csv-import-form" hx-swap-oob' not in page
+    assert 'hx-post="/tables/board/import"' in page
+
+    partial = client.get(
+        "/partials/tables/board/grid",
+        params={"filter_col": "title", "filter": "REPORT"},
+    ).text
+    # The grid refresh no longer replaces the controls.
+    assert 'class="grid-controls"' not in partial
+    assert 'name="filter"' not in partial
+    # The CSV import form is refreshed out of band with the current view address.
+    assert 'id="csv-import-form" hx-swap-oob="true"' in partial
+    assert 'hx-post="/tables/board/import?filter_col=title&amp;filter=REPORT"' in partial
+
+
 def test_activity_shows_the_newest_200_events_first(client, side):
     for i in range(250):
         w.add_event(side, "you", "test", str(i), f"event number {i}")

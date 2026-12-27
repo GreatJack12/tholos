@@ -213,7 +213,7 @@ small, .small { font-size: 12px; }
 .field label { display: block; font-weight: 600; margin-bottom: 4px; }
 .field .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .field .error { color: var(--danger); font-size: 13px; margin-top: 4px; }
-input[type="text"], input[type="password"], input[type="number"], input[type="url"],
+input[type="text"], input[type="password"], input[type="number"], input[type="url"], input[type="search"],
 textarea, select {
   font: inherit; color: var(--ink); background: var(--surface);
   border: 1px solid var(--line-ui); border-radius: 6px; padding: 8px 12px;
