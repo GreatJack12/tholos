@@ -1462,6 +1462,79 @@ def test_new_task_validation_error_does_not_reset_form(client, side):
     assert "reset-form" not in empty_trigger
     assert w.list_tasks(side, limit=5) == before
 
+def test_owner_task_shows_in_working_lane_and_can_be_marked_done(client, side):
+    seed(side)
+    response = post(
+        client, "/tasks",
+        {"to": "you", "title": "Write the brief", "details": "Cite each source"},
+    )
+    assert response.status_code == 200
+    task = w.list_tasks(side)[0]
+    assert task["agent"] is None and task["status"] == "todo"
+    assert "No agent is working right now." not in response.text
+    for path in ("/", "/partials/board/working"):
+        body = client.get(path).text
+        assert "Write the brief" in body
+        assert "Cite each source" in body
+        assert f'hx-post="/tasks/{task["id"]}/done"' in body
+        TemplateHTML(body)
+
+    # A task an agent hands to the owner appears the same way.
+    w.add_task(side, "Agent handoff", "handoff details", to="you", created_by="Scout")
+    working = client.get("/partials/board/working").text
+    assert "Agent handoff" in working
+    assert "handoff details" in working
+
+    # The route requires the CSRF token like the task form.
+    blocked = client.post(
+        f"/tasks/{task['id']}/done",
+        data={"result": "Should not save"},
+        headers=ORIGIN,
+    )
+    assert blocked.status_code == 403
+    assert next(t for t in w.list_tasks(side) if t["id"] == task["id"])["status"] == "todo"
+
+    done = post(client, f"/tasks/{task['id']}/done", {"result": "Sent to the team"})
+    assert done.status_code == 200
+    assert json.loads(done.headers["HX-Trigger"])["toast"] == "Task marked done."
+    saved = next(t for t in w.list_tasks(side) if t["id"] == task["id"])
+    assert saved["status"] == "done" and saved["result"] == "Sent to the team"
+    assert "Write the brief" not in client.get("/partials/board/working").text
+    done_lane = client.get("/partials/board/done").text
+    assert "Write the brief" in done_lane
+    assert "Sent to the team" in done_lane
+
+    # The result is optional.
+    handoff = next(t for t in w.list_tasks(side) if t["title"] == "Agent handoff")
+    without = post(client, f"/tasks/{handoff['id']}/done", {})
+    assert without.status_code == 200
+    saved = next(t for t in w.list_tasks(side) if t["id"] == handoff["id"])
+    assert saved["status"] == "done" and saved["result"] is None
+
+    # Unknown ids and tasks assigned to an agent cannot be completed here.
+    assert post(client, "/tasks/9999/done", {}).status_code == 404
+    agent_task = w.add_task(side, "Scout task", "agent work", to="Scout")
+    assert post(client, f"/tasks/{agent_task}/done", {}).status_code == 404
+    assert next(t for t in w.list_tasks(side) if t["id"] == agent_task)["status"] == "todo"
+
+
+def test_owner_task_beyond_recent_task_window_is_shown_and_can_be_done(client, side):
+    seed(side)
+    owner_id = w.add_task(side, "Old owner task", "still open", to="you")
+    # Newer agent tasks push the owner task past both the newest 50 open tasks
+    # (board) and the newest 100 tasks (task lookup).
+    for i in range(100):
+        w.add_task(side, f"Agent task {i}", "agent work", to="Scout")
+
+    working = client.get("/partials/board/working").text
+    assert "Old owner task" in working
+
+    done = post(client, f"/tasks/{owner_id}/done", {"result": "Finished later"})
+    assert done.status_code == 200
+    saved = w.get_task(side, owner_id)
+    assert saved["status"] == "done" and saved["result"] == "Finished later"
+
+
 # Assigned tasks for paused agents should remain visible while waiting to run
 def test_board_shows_queued_task_for_paused_agent(client, side):
     agent_id = seed(side)
