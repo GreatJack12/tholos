@@ -113,7 +113,8 @@ def _replace_markdown_links(text: str) -> str:
             break
         start = pos + match.start()
         url_start = pos + match.start(2)
-        idx = pos + match.end()
+        scheme_end = pos + match.end()
+        idx = scheme_end
         depth = 1
         while idx < len(text) and depth > 0:
             ch = text[idx]
@@ -126,7 +127,7 @@ def _replace_markdown_links(text: str) -> str:
                 if depth == 0:
                     break
             idx += 1
-        if depth == 0 and idx > url_start:
+        if depth == 0 and idx > scheme_end:
             url = text[url_start:idx]
             label = match[1]
             out.append(text[pos:start])

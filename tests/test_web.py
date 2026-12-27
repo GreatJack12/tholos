@@ -1476,6 +1476,8 @@ def test_markdown_renderer():
     )
     assert "<script>" not in web.markdown("<script>alert(1)</script>")
     assert "<a " not in web.markdown("[x](javascript:alert(1))")
+    assert web.markdown("[x](https://)") == "<p>[x](https://)</p>"
+    assert web.markdown("[x](http://)") == "<p>[x](http://)</p>"
     assert "http://evil" not in web.markdown("[x](javascript:alert(1))")
 
 
