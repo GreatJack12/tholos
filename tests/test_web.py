@@ -1150,6 +1150,8 @@ def test_activity_filters_by_actor_and_kind_and_preserves_sse_refresh(client, si
     assert "scout note two" not in partial
     assert "editor task three" not in partial
 
+    empty_page = client.get("/activity?actor=Editor&kind=note").text
+    assert "No matching events." in empty_page
     empty = client.get("/partials/activity?actor=Editor&kind=note").text
     assert "No matching events." in empty
 

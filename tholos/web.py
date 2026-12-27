@@ -1215,13 +1215,15 @@ async def activity(request: Request) -> Response:
 
     db = db_of(request)
     actor, kind = _activity_filters(request)
+    since = _event_cursor(db)
     rows = _events(db, actor=actor, kind=kind)
     options = w.event_filter_options(db)
     query = {k: v for k, v in (("actor", actor), ("kind", kind)) if v}
     partial_url = f"/partials/activity?{urlencode(query)}" if query else "/partials/activity"
     return render(
         request, "activity.html", page="activity", events=rows,
-        event_cursor=_event_cursor(db),
+        event_cursor=since,
+        filtered=bool(query),
         actor_filter=actor or "",
         kind_filter=kind or "",
         actor_options=options["actors"],
