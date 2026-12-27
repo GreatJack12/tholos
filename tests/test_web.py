@@ -1,7 +1,9 @@
 import asyncio
 import inspect
 import json
+import os
 import re
+import shutil
 import socket
 import threading
 import time
@@ -1569,6 +1571,51 @@ def test_concurrent_decide_returns_friendly_partial(client, side, monkeypatch):
     assert response.status_code == 200
     assert "That question was already answered." in response.headers["hx-trigger"]
     assert not Worker.instances[-1].wakes
+
+
+def test_waiting_lane_keeps_drafts_during_sse_refresh(live, side):
+    # Optional browser-level regression; the regular HTTP tests do not run JS.
+    playwright = pytest.importorskip("playwright.sync_api")
+    executable = (
+        os.environ.get("THOLOS_TEST_BROWSER")
+        or shutil.which("chromium")
+        or shutil.which("google-chrome")
+    )
+    if not executable:
+        pytest.skip("Chromium or Chrome is required")
+    seed(side)
+    first = _approval(side, kind="question")
+    second = _approval(side, kind="question")
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=executable)
+        try:
+            page = browser.new_page()
+            page.goto(live)
+            page.wait_for_function("typeof htmx !== 'undefined'")
+            draft = page.locator(f"#answer-{first}")
+            other = page.locator(f"#answer-{second}")
+            other.fill("another draft")
+            draft.fill("half an answer")
+            draft.evaluate("(el) => el.setSelectionRange(3, 7, 'backward')")
+            approval = _approval(side)
+            w.add_event(side, "Scout", "note", "1", "new approval")
+            page.locator(f'form[hx-post="/approvals/{approval}/decide"]').wait_for()
+            assert draft.input_value() == "half an answer"
+            assert other.input_value() == "another draft"
+            assert draft.evaluate(
+                "(el) => [document.activeElement === el, el.selectionStart,"
+                " el.selectionEnd, el.selectionDirection]"
+            ) == [True, 3, 7, "backward"]
+
+            # Publish the next independent change after the lane's one-second SSE throttle.
+            page.wait_for_timeout(1100)
+            # A question answered from another tab must disappear, not be kept alive.
+            side.execute("UPDATE approvals SET status='answered' WHERE id=?", (second,))
+            w.add_event(side, "you", "approval", str(second), "answered elsewhere")
+            other.wait_for(state="detached")
+            assert draft.input_value() == "half an answer"
+        finally:
+            browser.close()
 
 
 def read_one_event(url, timeout=5, headers=None):
