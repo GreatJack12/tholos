@@ -34,47 +34,52 @@
     }
   });
 
-  // The Working lane reloads on every live event. Hold that reload while a task
-  // result is being typed, then reload once the field loses focus or the mark-done
-  // form finishes its own request.
-  var pendingWorkingRefresh = false;
+  // Lane refreshes replace their HTML. Keep only drafts for forms that still
+  // exist in the new response; a decision made elsewhere must remove its card.
+  var laneDrafts = new WeakMap();
 
-  function resultField(el) {
-    return el && el.matches && el.matches(".task-done-form input[name='result']") ? el : null;
+  function draftFields(lane) {
+    return lane.querySelectorAll('form[hx-post] textarea[name], form[hx-post] input[type="text"][name]');
   }
 
-  function refreshWorking() {
-    pendingWorkingRefresh = false;
-    var cards = document.getElementById("working-cards");
-    if (cards && window.htmx) {
-      window.htmx.ajax("GET", cards.getAttribute("hx-get"), { target: "#working-cards" });
-    }
+  function draftKey(field) {
+    return JSON.stringify([field.form.getAttribute("hx-post"), field.name]);
   }
 
-  document.body.addEventListener("htmx:beforeRequest", function (event) {
-    var elt = event.detail && event.detail.elt;
-    if (elt && elt.id === "working-cards" && resultField(document.activeElement)) {
-      event.preventDefault();
-      pendingWorkingRefresh = true;
-    }
+  document.body.addEventListener("htmx:beforeSwap", function (event) {
+    var detail = event.detail;
+    var lane = detail.target;
+    if (!detail.shouldSwap || !detail.requestConfig || detail.requestConfig.verb !== "get" ||
+        !lane || (lane.id !== "waiting-cards" && lane.id !== "working-cards")) return;
+
+    var drafts = new Map();
+    draftFields(lane).forEach(function (field) {
+      drafts.set(draftKey(field), {
+        value: field.value,
+        focused: document.activeElement === field,
+        start: field.selectionStart,
+        end: field.selectionEnd,
+        direction: field.selectionDirection
+      });
+    });
+    laneDrafts.set(detail.xhr, drafts);
   });
 
-  document.body.addEventListener("htmx:afterRequest", function (event) {
-    var elt = event.detail && event.detail.elt;
-    if (elt && elt.matches && elt.matches(".task-done-form") && pendingWorkingRefresh) {
-      pendingWorkingRefresh = false;
-    }
-  });
+  document.body.addEventListener("htmx:afterSwap", function (event) {
+    var detail = event.detail;
+    var drafts = laneDrafts.get(detail.xhr);
+    if (!drafts) return;
+    laneDrafts.delete(detail.xhr);
 
-  document.body.addEventListener("focusout", function (event) {
-    if (!resultField(event.target) || !pendingWorkingRefresh) return;
-    window.setTimeout(function () {
-      if (!pendingWorkingRefresh || resultField(document.activeElement)) return;
-      var active = document.activeElement;
-      // A click on "Mark done" submits the form, whose response reloads the lane.
-      if (active && active.closest && active.closest(".task-done-form")) return;
-      refreshWorking();
-    }, 0);
+    draftFields(detail.target).forEach(function (field) {
+      var draft = drafts.get(draftKey(field));
+      if (!draft) return;
+      field.value = draft.value;
+      if (draft.focused) {
+        field.focus({preventScroll: true});
+        field.setSelectionRange(draft.start, draft.end, draft.direction);
+      }
+    });
   });
 
   document.addEventListener("keydown", function (event) {

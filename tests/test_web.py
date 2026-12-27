@@ -1,7 +1,9 @@
 import asyncio
 import inspect
 import json
+import os
 import re
+import shutil
 import socket
 import threading
 import time
@@ -915,6 +917,202 @@ def test_table_cell_aria_labels_use_row_index(client, side):
     assert delete_labels == ["Delete row 1", "Delete row 2"]
 
 
+def table_row_ids(html, name="board"):
+    # Every cell form repeats its row ID, so keep each row once in render order.
+    return list(dict.fromkeys(
+        int(match)
+        for match in re.findall(rf'hx-put="/tables/{re.escape(name)}/rows/(\d+)', html)
+    ))
+
+
+def test_table_filter_and_sort_display_without_changing_rows(client, side):
+    w.create_table(side, "board", ["title", "score"], "you")
+    ids = w.add_rows(
+        side,
+        "board",
+        [
+            {"title": "Beta report", "score": "20"},
+            {"title": "alpha notes", "score": "3"},
+            {"title": "Gamma report", "score": "100"},
+        ],
+        "you",
+    )
+    before = w.get_table(side, "board")["rows"]
+
+    filtered = client.get(
+        "/tables/board", params={"filter_col": "title", "filter": "REPORT"}
+    ).text
+    assert table_row_ids(filtered) == [ids[0], ids[2]]
+    assert '<option value="title" selected>' in filtered
+    assert 'name="filter" value="REPORT"' in filtered
+
+    sorted_asc = client.get(
+        "/tables/board", params={"sort": "score", "sort_dir": "asc"}
+    ).text
+    assert table_row_ids(sorted_asc) == [ids[1], ids[0], ids[2]]
+
+    sorted_desc = client.get(
+        "/tables/board", params={"sort": "score", "sort_dir": "desc"}
+    ).text
+    assert table_row_ids(sorted_desc) == [ids[2], ids[0], ids[1]]
+
+    by_title = client.get(
+        "/tables/board", params={"sort": "title", "sort_dir": "asc"}
+    ).text
+    assert table_row_ids(by_title) == [ids[1], ids[0], ids[2]]
+
+    cleared = client.get("/tables/board").text
+    assert table_row_ids(cleared) == ids
+
+    ignored = client.get(
+        "/tables/board",
+        params={"filter_col": "nope", "filter": "x", "sort": "nope", "sort_dir": "sideways"},
+    ).text
+    assert table_row_ids(ignored) == ids
+    assert w.get_table(side, "board")["rows"] == before
+
+
+def test_table_filter_and_sort_recompute_totals_and_row_numbers(client, side):
+    w.create_table(side, "board", ["title", "score"], "you")
+    ids = w.add_rows(
+        side,
+        "board",
+        [
+            {"title": "Beta", "score": "20"},
+            {"title": "alpha", "score": "3"},
+            {"title": "Gamma", "score": "100"},
+            {"title": "Delta", "score": "50"},
+        ],
+        "you",
+    )
+    html = client.get(
+        "/tables/board",
+        params={"filter_col": "title", "filter": "L", "sort": "score", "sort_dir": "asc"},
+    ).text
+    assert table_row_ids(html) == [ids[1], ids[3]]
+    page = TemplateHTML(html)
+    labels = [
+        attrs.get("aria-label")
+        for tag, attrs in page.elements
+        if tag == "input" and attrs.get("name") == "value"
+    ]
+    assert labels == [
+        "title, row 1",
+        "score, row 1",
+        "title, row 2",
+        "score, row 2",
+    ]
+    delete_labels = [
+        attrs.get("aria-label")
+        for tag, attrs in page.elements
+        if tag == "button" and (attrs.get("aria-label") or "").startswith("Delete row")
+    ]
+    assert delete_labels == ["Delete row 1", "Delete row 2"]
+    footer = html.split("<tfoot>", 1)[1].split("</tfoot>", 1)[0]
+    assert '<span class="num">53</span>' in footer
+    assert 'value="20"' not in html
+
+
+def test_table_filtered_rows_edit_and_delete_with_original_ids(client, side):
+    w.create_table(side, "board", ["title", "score"], "you")
+    ids = w.add_rows(
+        side,
+        "board",
+        [
+            {"title": "Beta", "score": "20"},
+            {"title": "alpha", "score": "3"},
+            {"title": "Gamma", "score": "100"},
+        ],
+        "you",
+    )
+    row_id = ids[1]
+    html = client.get(
+        "/tables/board",
+        params={"filter_col": "title", "filter": "alpha", "sort": "title", "sort_dir": "desc"},
+    ).text
+    assert table_row_ids(html) == [row_id]
+    row = next(r for r in w.get_table(side, "board")["rows"] if r["id"] == row_id)
+    edit_url = re.search(
+        rf'hx-put="(/tables/board/rows/{row_id}[^"]*)"', html
+    ).group(1).replace("&amp;", "&")
+    assert "filter_col=title" in edit_url
+
+    response = put(
+        client,
+        edit_url,
+        {"column": "title", "value": "ALPHA", "expected_version": row["version"]},
+    )
+    assert response.status_code == 200
+    # The refresh keeps the filter and sort, and the edited row keeps its ID.
+    assert table_row_ids(response.text) == [row_id]
+    updated = next(r for r in w.get_table(side, "board")["rows"] if r["id"] == row_id)
+    assert updated["data"]["title"] == "ALPHA"
+    assert updated["version"] == row["version"] + 1
+
+    delete_url = re.search(
+        rf'hx-post="(/tables/board/rows/{row_id}/delete[^"]*)"', response.text
+    ).group(1).replace("&amp;", "&")
+    deleted = post(client, delete_url, {"expected_version": updated["version"]})
+    assert deleted.status_code == 200
+    assert table_row_ids(deleted.text) == []
+    assert [(r["id"], r["data"]["title"]) for r in w.get_table(side, "board")["rows"]] == [
+        (ids[0], "Beta"),
+        (ids[2], "Gamma"),
+    ]
+
+
+def test_table_sort_treats_non_finite_values_as_text(client, side):
+    w.create_table(side, "board", ["label", "score"], "you")
+    ids = w.add_rows(
+        side,
+        "board",
+        [
+            {"label": "a", "score": "20"},
+            {"label": "b", "score": "3"},
+            {"label": "c", "score": "100"},
+            {"label": "d", "score": "nan"},
+            {"label": "e", "score": "7"},
+            {"label": "f", "score": "inf"},
+        ],
+        "you",
+    )
+    asc = client.get(
+        "/tables/board", params={"sort": "score", "sort_dir": "asc"}
+    ).text
+    # Finite numbers sort numerically; `nan` and `inf` are text at the end.
+    assert table_row_ids(asc) == [ids[1], ids[4], ids[0], ids[2], ids[5], ids[3]]
+
+
+def test_table_filter_controls_stay_outside_grid_and_csv_import_keeps_view(client, side):
+    w.create_table(side, "board", ["title", "score"], "you")
+    w.add_rows(
+        side,
+        "board",
+        [{"title": "Beta report", "score": "20"}, {"title": "alpha notes", "score": "3"}],
+        "you",
+    )
+    page = client.get("/tables/board").text
+    controls_start = page.index('class="grid-controls"')
+    controls_end = page.index("</form>", controls_start)
+    grid_start = page.index('id="grid-wrap"')
+    # The filter form lives outside the swapped grid, so typing keeps focus.
+    assert controls_start < controls_end < grid_start
+    assert page.count('id="csv-import-form"') == 1
+    assert 'id="csv-import-form" hx-swap-oob' not in page
+    assert 'hx-post="/tables/board/import"' in page
+
+    partial = client.get(
+        "/partials/tables/board/grid",
+        params={"filter_col": "title", "filter": "REPORT"},
+    ).text
+    # The grid refresh no longer replaces the controls.
+    assert 'class="grid-controls"' not in partial
+    assert 'name="filter"' not in partial
+    # The CSV import form is refreshed out of band with the current view address.
+    assert 'id="csv-import-form" hx-swap-oob="true"' in partial
+    assert 'hx-post="/tables/board/import?filter_col=title&amp;filter=REPORT"' in partial
+
+
 def test_activity_shows_the_newest_200_events_first(client, side):
     for i in range(250):
         w.add_event(side, "you", "test", str(i), f"event number {i}")
@@ -1446,6 +1644,51 @@ def test_concurrent_decide_returns_friendly_partial(client, side, monkeypatch):
     assert response.status_code == 200
     assert "That question was already answered." in response.headers["hx-trigger"]
     assert not Worker.instances[-1].wakes
+
+
+def test_waiting_lane_keeps_drafts_during_sse_refresh(live, side):
+    # Optional browser-level regression; the regular HTTP tests do not run JS.
+    playwright = pytest.importorskip("playwright.sync_api")
+    executable = (
+        os.environ.get("THOLOS_TEST_BROWSER")
+        or shutil.which("chromium")
+        or shutil.which("google-chrome")
+    )
+    if not executable:
+        pytest.skip("Chromium or Chrome is required")
+    seed(side)
+    first = _approval(side, kind="question")
+    second = _approval(side, kind="question")
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=executable)
+        try:
+            page = browser.new_page()
+            page.goto(live)
+            page.wait_for_function("typeof htmx !== 'undefined'")
+            draft = page.locator(f"#answer-{first}")
+            other = page.locator(f"#answer-{second}")
+            other.fill("another draft")
+            draft.fill("half an answer")
+            draft.evaluate("(el) => el.setSelectionRange(3, 7, 'backward')")
+            approval = _approval(side)
+            w.add_event(side, "Scout", "note", "1", "new approval")
+            page.locator(f'form[hx-post="/approvals/{approval}/decide"]').wait_for()
+            assert draft.input_value() == "half an answer"
+            assert other.input_value() == "another draft"
+            assert draft.evaluate(
+                "(el) => [document.activeElement === el, el.selectionStart,"
+                " el.selectionEnd, el.selectionDirection]"
+            ) == [True, 3, 7, "backward"]
+
+            # Publish the next independent change after the lane's one-second SSE throttle.
+            page.wait_for_timeout(1100)
+            # A question answered from another tab must disappear, not be kept alive.
+            side.execute("UPDATE approvals SET status='answered' WHERE id=?", (second,))
+            w.add_event(side, "you", "approval", str(second), "answered elsewhere")
+            other.wait_for(state="detached")
+            assert draft.input_value() == "half an answer"
+        finally:
+            browser.close()
 
 
 def read_one_event(url, timeout=5, headers=None):

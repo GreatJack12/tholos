@@ -8,15 +8,30 @@
     <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>CSV</a>
   <a class="btn secondary" href="/tables/{{ sheet.name|urlquote }}.xlsx">
     <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>XLSX</a>
-  <form class="inline-form csv-import-form"
-        hx-post="/tables/{{ sheet.name|urlquote }}/import"
-        hx-encoding="multipart/form-data" hx-target="#grid-wrap" data-reset>
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <input class="csv-file" type="file" name="file" accept=".csv,text/csv" aria-label="CSV file" required>
-    <button class="btn secondary" type="submit">Import CSV</button>
-    <span class="small muted">Up to {{ csv_import_max_rows }} rows, 5 MiB</span>
-  </form>
+  {% set csv_oob = false %}
+  {% include "partials/table_csv_import.html" %}
 </div>
+<form class="grid-controls" method="get" action="/tables/{{ sheet.name|urlquote }}"
+      hx-get="/partials/tables/{{ sheet.name|urlquote }}/grid" hx-target="#grid-wrap"
+      hx-trigger="change, submit, keyup changed delay:300ms from:find input[name='filter']">
+  <label class="small muted" for="grid-filter-col">Filter</label>
+  <select id="grid-filter-col" name="filter_col" aria-label="Filter column">
+    <option value="">Column</option>
+    {% for column in sheet.columns %}<option value="{{ column }}"{% if controls.filter_col == column %} selected{% endif %}>{{ column }}</option>{% endfor %}
+  </select>
+  <input type="search" name="filter" value="{{ controls.filter }}" placeholder="Contains…" aria-label="Filter value">
+  <label class="small muted" for="grid-sort">Sort</label>
+  <select id="grid-sort" name="sort" aria-label="Sort column">
+    <option value="">Insertion order</option>
+    {% for column in sheet.columns %}<option value="{{ column }}"{% if controls.sort == column %} selected{% endif %}>{{ column }}</option>{% endfor %}
+  </select>
+  <select name="sort_dir" aria-label="Sort direction">
+    <option value="asc"{% if controls.sort_dir != "desc" %} selected{% endif %}>Ascending</option>
+    <option value="desc"{% if controls.sort_dir == "desc" %} selected{% endif %}>Descending</option>
+  </select>
+  <button class="btn secondary small" type="submit">Apply</button>
+  <a class="btn quiet small" href="/tables/{{ sheet.name|urlquote }}">Clear</a>
+</form>
 <div id="grid-wrap">
   {% include "partials/table_grid.html" %}
 </div>

@@ -1,7 +1,7 @@
 {% if conflict %}
 <div class="conflict" role="alert">
   <span>This row changed while you were editing.{% if conflict.value is defined %} The current value is "{{ conflict.value }}".{% endif %}</span>
-  <button class="btn secondary small" hx-get="/partials/tables/{{ sheet.name|urlquote }}/grid"
+  <button class="btn secondary small" hx-get="/partials/tables/{{ sheet.name|urlquote }}/grid{{ grid_query }}"
           hx-target="#grid-wrap">
     <svg class="icon" aria-hidden="true"><use href="#i-rotate-cw"></use></svg>Reload
   </button>
@@ -10,7 +10,7 @@
 {% if error %}
 <div class="conflict" role="alert">
   <span>{{ error }}</span>
-  <button class="btn secondary small" hx-get="/partials/tables/{{ sheet.name|urlquote }}/grid"
+  <button class="btn secondary small" hx-get="/partials/tables/{{ sheet.name|urlquote }}/grid{{ grid_query }}"
           hx-target="#grid-wrap">
     <svg class="icon" aria-hidden="true"><use href="#i-rotate-cw"></use></svg>Reload
   </button>
@@ -32,7 +32,7 @@
         <td class="rownum num">{{ row_number }}</td>
         {% for column in sheet.columns %}
         <td{% if column in totals %} class="num"{% endif %}>
-          <form class="cell-form" hx-put="/tables/{{ sheet.name|urlquote }}/rows/{{ row.id }}"
+          <form class="cell-form" hx-put="/tables/{{ sheet.name|urlquote }}/rows/{{ row.id }}{{ grid_query }}"
                 hx-target="#grid-wrap">
             <input type="hidden" name="csrf_token" value="{{ csrf }}">
             <input type="hidden" name="expected_version" value="{{ row.version }}">
@@ -43,7 +43,7 @@
         </td>
         {% endfor %}
         <td>
-          <form hx-post="/tables/{{ sheet.name|urlquote }}/rows/{{ row.id }}/delete"
+          <form hx-post="/tables/{{ sheet.name|urlquote }}/rows/{{ row.id }}/delete{{ grid_query }}"
                 hx-target="#grid-wrap" hx-confirm="Delete this row?" class="inline-form">
             <input type="hidden" name="csrf_token" value="{{ csrf }}">
             <input type="hidden" name="expected_version" value="{{ row.version }}">
@@ -71,10 +71,14 @@
   <p class="grid-empty">No rows yet. Agents add rows here, or add one yourself.</p>
   {% endif %}
 </div>
-<form class="grid-actions" hx-post="/tables/{{ sheet.name|urlquote }}/rows" hx-target="#grid-wrap">
+<form class="grid-actions" hx-post="/tables/{{ sheet.name|urlquote }}/rows{{ grid_query }}" hx-target="#grid-wrap">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <button class="btn secondary" type="submit">
     <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>Add row
   </button>
 </form>
-{% if oob %}{% include "partials/table_changes.html" %}{% endif %}
+{% if oob %}
+{% set csv_oob = true %}
+{% include "partials/table_csv_import.html" %}
+{% include "partials/table_changes.html" %}
+{% endif %}

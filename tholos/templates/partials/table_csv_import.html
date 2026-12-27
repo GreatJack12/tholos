@@ -1,0 +1,8 @@
+<form id="csv-import-form"{% if csv_oob %} hx-swap-oob="true"{% endif %} class="inline-form csv-import-form"
+      hx-post="/tables/{{ sheet.name|urlquote }}/import{{ grid_query }}"
+      hx-encoding="multipart/form-data" hx-target="#grid-wrap" data-reset>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input class="csv-file" type="file" name="file" accept=".csv,text/csv" aria-label="CSV file" required>
+  <button class="btn secondary" type="submit">Import CSV</button>
+  <span class="small muted">Up to {{ csv_import_max_rows }} rows, 5 MiB</span>
+</form>

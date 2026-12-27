@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -16,7 +17,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 from jinja2 import pass_context
@@ -828,7 +829,75 @@ async def table_create(request: Request) -> Response:
     return hx_redirect(f"/tables/{quote(name)}")
 
 
-def _table_ctx(db, name: str) -> dict:
+def _finite_number(value) -> float | None:
+    # `nan` and `inf` parse as floats but are not usable as sort or total values.
+    text = "" if value is None else str(value)
+    try:
+        number = float(text)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _table_sort_key(value) -> tuple[int, float, str]:
+    text = "" if value is None else str(value)
+    number = _finite_number(text)
+    if number is not None:
+        return (0, number, "")
+    return (1, 0.0, text.casefold())
+
+
+def _table_view(sheet: dict, params) -> dict:
+    # Filtering and sorting only change what is displayed; stored rows keep
+    # their insertion order, IDs and versions.
+    columns = sheet["columns"]
+    filter_col = params.get("filter_col", "")
+    if filter_col not in columns:
+        filter_col = ""
+    filter_text = params.get("filter", "").strip()
+    sort_col = params.get("sort", "")
+    if sort_col not in columns:
+        sort_col = ""
+    sort_dir = params.get("sort_dir", "")
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = ""
+    rows = sheet["rows"]
+    if filter_col and filter_text:
+        needle = filter_text.casefold()
+        rows = [
+            row for row in rows
+            if needle in str(row["data"].get(filter_col, "")).casefold()
+        ]
+    if sort_col:
+        if not sort_dir:
+            sort_dir = "asc"
+        rows = sorted(
+            rows,
+            key=lambda row: _table_sort_key(row["data"].get(sort_col, "")),
+            reverse=sort_dir == "desc",
+        )
+    pairs = []
+    if filter_col and filter_text:
+        pairs.append(("filter_col", filter_col))
+        pairs.append(("filter", filter_text))
+    if sort_col:
+        pairs.append(("sort", sort_col))
+        pairs.append(("sort_dir", sort_dir))
+    displayed = sheet | {"rows": rows}
+    return {
+        "sheet": displayed,
+        "totals": _totals(displayed),
+        "controls": {
+            "filter_col": filter_col,
+            "filter": filter_text,
+            "sort": sort_col,
+            "sort_dir": sort_dir or ("asc" if sort_col else ""),
+        },
+        "grid_query": f"?{urlencode(pairs)}" if pairs else "",
+    }
+
+
+def _table_ctx(db, name: str, params=None) -> dict:
     sheet = w.get_table(db, name)
     if sheet is None:
         raise HTTPException(404)
@@ -840,7 +909,11 @@ def _table_ctx(db, name: str) -> dict:
             (sheet["id"], sheet["id"]),
         )
     ]
-    return {"sheet": sheet, "totals": _totals(sheet), "changes": changes}
+    return {
+        "changes": changes,
+        "csv_import_max_rows": CSV_IMPORT_MAX_ROWS,
+        **_table_view(sheet, params or {}),
+    }
 
 
 def _totals(sheet: dict) -> dict:
@@ -851,11 +924,11 @@ def _totals(sheet: dict) -> dict:
             value = row["data"].get(column, "")
             if value in ("", None):
                 continue
-            try:
-                numbers.append(float(value))
-            except (TypeError, ValueError):
+            number = _finite_number(value)
+            if number is None:
                 numbers = []
                 break
+            numbers.append(number)
         if numbers:
             totals[column] = sum(numbers)
     return totals
@@ -866,8 +939,7 @@ async def table_page(request: Request) -> Response:
         request,
         "table.html",
         page="tables",
-        csv_import_max_rows=CSV_IMPORT_MAX_ROWS,
-        **_table_ctx(db_of(request), request.path_params["name"]),
+        **_table_ctx(db_of(request), request.path_params["name"], request.query_params),
     )
 
 
@@ -876,7 +948,7 @@ def _grid(request: Request, name: str, **extra) -> Response:
     oob = not (extra.get("error") or extra.get("conflict"))
     return render(
         request, "partials/table_grid.html",
-        **_table_ctx(db_of(request), name) | {"oob": oob} | extra,
+        **_table_ctx(db_of(request), name, request.query_params) | {"oob": oob} | extra,
     )
 
 
