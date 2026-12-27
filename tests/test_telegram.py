@@ -296,6 +296,50 @@ def test_question_reply_survives_poller_restart(db, monkeypatch):
     assert [t["title"] for t in w.list_tasks(db)] == ["fresh task"]
 
 
+def test_question_reply_map_scoped_by_bot_and_chat(db):
+    calls = []
+    bot_a = telegram.Poller(db, "111:aaa", "42", transport=make_transport(calls))
+    bot_b = telegram.Poller(db, "222:bbb", "42", transport=make_transport(calls))
+    other_chat = telegram.Poller(db, "111:aaa", "99", transport=make_transport(calls))
+    w.save_agent(db, None, "Scout", "You check sources.", None, ["finish"], 12, False)
+    approval_id = seed_approval(db, kind="question")
+    runner_stub.calls.clear()
+
+    async def main():
+        await bot_a.notify()
+        message_id = next(iter(bot_a.question_messages))
+        assert bot_a.question_messages[message_id] == approval_id
+
+        # Switching bots or chats starts with its own empty map.
+        bot_b_reloaded = telegram.Poller(db, "222:bbb", "42", transport=make_transport(calls))
+        other_chat_reloaded = telegram.Poller(db, "111:aaa", "99", transport=make_transport(calls))
+        assert bot_b_reloaded.question_messages == {}
+        assert other_chat_reloaded.question_messages == {}
+        assert bot_b.question_key != bot_a.question_key
+        assert other_chat.question_key != bot_a.question_key
+
+        # Replying to the same message_id on bot_b creates a task instead of answering bot_a.
+        await bot_b_reloaded.handle_update(
+            {"update_id": 1, "message": {
+                "message_id": 11, "chat": {"id": 42}, "from": {"id": 42},
+                "text": "Scout: task on bot b",
+                "reply_to_message": {"message_id": message_id}}})
+        assert runner_stub.calls == []
+        assert [t["title"] for t in w.list_tasks(db)] == ["task on bot b"]
+
+        # The original bot/chat still resolves its saved question after restart.
+        bot_a_reloaded = telegram.Poller(db, "111:aaa", "42", transport=make_transport(calls))
+        assert bot_a_reloaded.question_messages[message_id] == approval_id
+        await bot_a_reloaded.handle_update(
+            {"update_id": 2, "message": {
+                "message_id": 12, "chat": {"id": 42}, "from": {"id": 42},
+                "text": "answer on bot a",
+                "reply_to_message": {"message_id": message_id}}})
+        assert ("answer", approval_id, "answer on bot a") in runner_stub.calls
+
+    asyncio.run(main())
+
+
 def test_approval_notify_sends_buttons(db):
     calls = []
     poller = make_poller(db, calls)

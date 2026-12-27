@@ -40,6 +40,8 @@ class Poller:
         self.offset = 0
         self.last_seq = 0
         self.notified_approvals: set[int] = set()
+        # Message ids belong to one bot and chat, so another bot starts with its own map.
+        self.question_key = f"{QUESTION_MAP_KEY}:{token.split(':')[0]}:{self.owner}"
         self.question_messages: dict[int, int] = self._load_question_messages()
         self.seen_runs: set[int] = set()
         self.seen_tasks: set[int] = set()
@@ -48,7 +50,7 @@ class Poller:
         self._stopping = asyncio.Event()
 
     def _load_question_messages(self) -> dict[int, int]:
-        raw = w.get_setting(self.db, QUESTION_MAP_KEY)
+        raw = w.get_setting(self.db, self.question_key)
         if not isinstance(raw, dict):
             return {}
         loaded: dict[int, int] = {}
@@ -65,7 +67,7 @@ class Poller:
             self.question_messages = dict(items)
         w.set_setting(
             self.db,
-            QUESTION_MAP_KEY,
+            self.question_key,
             {
                 str(message_id): approval_id
                 for message_id, approval_id in self.question_messages.items()
