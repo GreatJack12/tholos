@@ -194,6 +194,9 @@ small, .small { font-size: 12px; }
   gap: 12px; align-items: end;
 }
 .task-fields .field, .task-fields input, .task-fields select { max-width: none; margin-bottom: 0; }
+.task-done-form { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.task-done-form input { flex: 1; max-width: none; margin-bottom: 0; }
+.task-done-form .btn { flex: none; }
 @media (max-width: 1023px) {
   .board { grid-template-columns: 1fr; }
   .lane.waiting-lane { order: -1; }

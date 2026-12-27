@@ -1,6 +1,22 @@
-{% if not running and not queued %}
+{% if not running and not queued and not owner_tasks %}
 <p class="empty">No agent is working right now.</p>
 {% endif %}
+{% for task in owner_tasks %}
+<div class="card board-card">
+  <p>
+    <span class="badge">Task</span>
+    <span class="muted">you</span>
+  </p>
+  <p class="small">{{ task.title }}</p>
+  {% if task.details %}<p class="small muted">{{ task.details }}</p>{% endif %}
+  <form class="task-done-form" hx-post="/tasks/{{ task.id }}/done" hx-target="#working-cards">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="text" name="result" placeholder="Optional result"
+           aria-label="Result for {{ task.title }}">
+    <button class="btn secondary small" type="submit">Mark done</button>
+  </form>
+</div>
+{% endfor %}
 {# Show queued runs here so tasks assigned to paused agents remain visible #}
 {% for run in queued %}
 <div class="card board-card">

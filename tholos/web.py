@@ -397,6 +397,10 @@ def board_ctx(db) -> dict:
         except KeyError:
             card["target"] = "*"
         card["args_json"] = json.dumps(card["args"], indent=2)
+    # Tasks handed to the owner have no agent and stay in the Working lane until done.
+    owner_tasks = [
+        task for task in w.list_tasks(db, status="todo", limit=50) if task["agent"] is None
+    ]
     return {
         "agents": agents,
         "schedules": schedules,
@@ -404,6 +408,7 @@ def board_ctx(db) -> dict:
         "running": running,
         "waiting": waiting,
         "queued": queued,
+        "owner_tasks": owner_tasks,
         "done_runs": done[:12],
         "done_tasks": w.list_tasks(db, status="done", limit=10),
         "has_model": bool(w.list_models(db)),
@@ -450,6 +455,19 @@ async def task_new(request: Request) -> Response:
     response = _board_partial(request, "partials/working.html", "Task added.")
     response.headers["HX-Trigger"] = json.dumps({"toast": "Task added.", "reset-form": "task-form"})
     return response
+
+
+async def task_done(request: Request) -> Response:
+    db = db_of(request)
+    task_id = int(request.path_params["id"])
+    task = next((t for t in w.list_tasks(db) if t["id"] == task_id), None)
+    # Only open tasks for the owner can be completed here.
+    if task is None or task["agent"] is not None or task["status"] != "todo":
+        raise HTTPException(404)
+    form = await request.form()
+    result = str(form.get("result", "")).strip()
+    w.set_task(db, task_id, "done", result or None)
+    return _board_partial(request, "partials/working.html", "Task marked done.")
 
 
 async def team_load(request: Request) -> Response:
@@ -1466,6 +1484,7 @@ routes = [
     Route("/partials/tables/{name}/grid", table_grid),
     Route("/partials/notes/{title:path}/editor", note_editor),
     Route("/tasks", task_new, methods=["POST"]),
+    Route("/tasks/{id:int}/done", task_done, methods=["POST"]),
     Route("/teams/load", team_load, methods=["POST"]),
     Route("/approvals/{id}/decide", approval_decide, methods=["POST"]),
     Route("/approvals/{id}/answer", approval_answer, methods=["POST"]),
