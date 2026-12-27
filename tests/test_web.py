@@ -1127,6 +1127,46 @@ def test_activity_shows_the_newest_200_events_first(client, side):
     assert "event number 249" in rows and "event number 49" not in rows
 
 
+def test_activity_filters_by_actor_and_kind_and_preserves_sse_refresh(client, side):
+    w.add_event(side, "Scout", "task", "1", "scout task one")
+    w.add_event(side, "Scout", "note", "2", "scout note two")
+    w.add_event(side, "Editor", "task", "3", "editor task three")
+
+    by_actor = client.get("/activity?actor=Scout").text
+    assert "scout task one" in by_actor
+    assert "scout note two" in by_actor
+    assert "editor task three" not in by_actor
+    assert 'hx-get="/partials/activity?actor=Scout"' in by_actor
+    assert '<a href="/activity"' in by_actor
+
+    by_both = client.get("/activity?actor=Scout&kind=task").text
+    assert "scout task one" in by_both
+    assert "scout note two" not in by_both
+    assert "editor task three" not in by_both
+    assert 'hx-get="/partials/activity?actor=Scout&amp;kind=task"' in by_both
+
+    partial = client.get("/partials/activity?actor=Scout&kind=task").text
+    assert "scout task one" in partial
+    assert "scout note two" not in partial
+    assert "editor task three" not in partial
+
+    empty_page = client.get("/activity?actor=Editor&kind=note").text
+    assert "No matching events." in empty_page
+    empty = client.get("/partials/activity?actor=Editor&kind=note").text
+    assert "No matching events." in empty
+
+    # Filter options come from existing events.
+    assert '<option value="Scout" selected>Scout</option>' in by_actor
+    assert '<option value="Editor">Editor</option>' in by_actor
+    assert '<option value="task">task</option>' in by_actor
+    assert '<option value="note">note</option>' in by_actor
+
+    # Unfiltered partial still uses plain URL and shows all events.
+    unfiltered = client.get("/activity").text
+    assert 'hx-get="/partials/activity"' in unfiltered
+    assert "scout task one" in unfiltered and "editor task three" in unfiltered
+
+
 def test_note_save_refreshes_preview_and_editor_version(client, side, monkeypatch):
     seed(side)
     monkeypatch.setenv("TZ", "UTC")

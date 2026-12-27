@@ -694,8 +694,26 @@ def events_since(db: DB, seq: int, limit: int = 200) -> list[dict]:
     return _many(db, "SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?", (seq, limit))
 
 
-def latest_events(db: DB, limit: int = 200) -> list[dict]:
-    return _many(db, "SELECT * FROM events ORDER BY seq DESC LIMIT ?", (limit,))
+def latest_events(
+    db: DB, limit: int = 200, actor: str | None = None, kind: str | None = None
+) -> list[dict]:
+    clauses: list[str] = []
+    params: list[object] = []
+    if actor:
+        clauses.append("actor=?")
+        params.append(actor)
+    if kind:
+        clauses.append("kind=?")
+        params.append(kind)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    params.append(limit)
+    return _many(db, f"SELECT * FROM events{where} ORDER BY seq DESC LIMIT ?", tuple(params))
+
+
+def event_filter_options(db: DB) -> dict[str, list[str]]:
+    actors = [row[0] for row in db.execute("SELECT DISTINCT actor FROM events ORDER BY actor")]
+    kinds = [row[0] for row in db.execute("SELECT DISTINCT kind FROM events ORDER BY kind")]
+    return {"actors": actors, "kinds": kinds}
 
 
 def recent_changes(

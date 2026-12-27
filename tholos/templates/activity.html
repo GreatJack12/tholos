@@ -3,12 +3,30 @@
 {% block content %}
 <div class="page-head"><h1>Activity</h1></div>
 <p class="muted">The latest 200 events, newest first. This page updates live.</p>
+<form method="get" action="/activity" class="grid-controls">
+  <label class="small muted" for="activity-actor">Actor</label>
+  <select id="activity-actor" name="actor">
+    <option value="">All actors</option>
+    {% for option in actor_options %}
+    <option value="{{ option }}"{% if option == actor_filter %} selected{% endif %}>{{ option }}</option>
+    {% endfor %}
+  </select>
+  <label class="small muted" for="activity-kind">Kind</label>
+  <select id="activity-kind" name="kind">
+    <option value="">All kinds</option>
+    {% for option in kind_options %}
+    <option value="{{ option }}"{% if option == kind_filter %} selected{% endif %}>{{ option }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn secondary small" type="submit">Apply</button>
+  {% if actor_filter or kind_filter %}<a href="/activity" class="btn quiet small">Clear</a>{% endif %}
+</form>
 <div class="grid-wrap" hx-ext="sse" sse-connect="/events?since={{ event_cursor }}">
   <table class="grid">
     <thead>
       <tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Kind</th><th scope="col">Event</th></tr>
     </thead>
-    <tbody hx-get="/partials/activity" hx-trigger="sse:change throttle:1s">
+    <tbody hx-get="{{ partial_url }}" hx-trigger="sse:change throttle:1s">
       {% include "partials/activity_rows.html" %}
     </tbody>
   </table>
