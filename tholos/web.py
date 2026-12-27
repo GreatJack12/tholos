@@ -1200,20 +1200,44 @@ async def note_restore(request: Request) -> Response:
 # Activity
 
 
-def _events(db) -> list[dict]:
-    return w.latest_events(db, 200)
+def _activity_filters(request: Request) -> tuple[str | None, str | None]:
+    actor = request.query_params.get("actor", "").strip() or None
+    kind = request.query_params.get("kind", "").strip() or None
+    return actor, kind
+
+
+def _events(db, actor: str | None = None, kind: str | None = None) -> list[dict]:
+    return w.latest_events(db, 200, actor=actor, kind=kind)
 
 
 async def activity(request: Request) -> Response:
-    rows = _events(db_of(request))
+    from urllib.parse import urlencode
+
+    db = db_of(request)
+    actor, kind = _activity_filters(request)
+    rows = _events(db, actor=actor, kind=kind)
+    options = w.event_filter_options(db)
+    query = {k: v for k, v in (("actor", actor), ("kind", kind)) if v}
+    partial_url = f"/partials/activity?{urlencode(query)}" if query else "/partials/activity"
     return render(
         request, "activity.html", page="activity", events=rows,
-        event_cursor=rows[0]["seq"] if rows else 0,
+        event_cursor=_event_cursor(db),
+        actor_filter=actor or "",
+        kind_filter=kind or "",
+        actor_options=options["actors"],
+        kind_options=options["kinds"],
+        partial_url=partial_url,
     )
 
 
 async def activity_rows(request: Request) -> Response:
-    return render(request, "partials/activity_rows.html", events=_events(db_of(request)))
+    actor, kind = _activity_filters(request)
+    rows = _events(db_of(request), actor=actor, kind=kind)
+    return render(
+        request, "partials/activity_rows.html",
+        events=rows,
+        filtered=bool(actor or kind),
+    )
 
 
 # Settings

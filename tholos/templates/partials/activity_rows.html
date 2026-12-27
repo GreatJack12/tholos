@@ -7,5 +7,5 @@
 </tr>
 {% endfor %}
 {% if not events %}
-<tr><td colspan="4" class="muted">Nothing has happened yet.</td></tr>
+<tr><td colspan="4" class="muted">{% if filtered %}No matching events.{% else %}Nothing has happened yet.{% endif %}</td></tr>
 {% endif %}
