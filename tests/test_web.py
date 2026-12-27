@@ -455,7 +455,19 @@ def test_duplicate_agent_shows_form_error(client, side):
     response = post(client, "/agents", values)
     assert response.status_code == 200
     assert "already exists" in response.text
+    assert re.search(
+        r'<p class="error" role="alert">[^<]*already exists[^<]*</p>',
+        response.text,
+    )
+    assert re.search(
+        r'<div class="form-actions">\s*<button[^>]*>Create agent</button>\s*'
+        r'<span class="error" aria-hidden="true">[^<]*already exists[^<]*</span>\s*</div>',
+        response.text,
+    )
     assert len(w.list_agents(side)) == 1
+    clean = client.get("/agents/new")
+    assert clean.status_code == 200
+    assert 'class="error"' not in clean.text
 
 
 def _checked_tools(html):

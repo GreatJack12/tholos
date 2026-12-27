@@ -45,5 +45,8 @@
     </div>
     {% endif %}
   </div>
-  <button class="btn primary" type="submit">{% if agent %}Save agent{% else %}Create agent{% endif %}</button>
+  <div class="form-actions">
+    <button class="btn primary" type="submit">{% if agent %}Save agent{% else %}Create agent{% endif %}</button>
+    {% if error %}<span class="error" aria-hidden="true">{{ error }}</span>{% endif %}
+  </div>
 </form>
